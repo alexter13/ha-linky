@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.10.0 - 23 décembre 2026
+
+- Nouvelle source `sensor` : import depuis des capteurs Home Assistant reliés au compteur (sortie TIC), sans Conso API
+- Nouvelle source `csv` : import régulier de fichiers CSV à la suite des données existantes, sans Conso API ni remise à zéro
+- Plusieurs fichiers CSV peuvent être utilisés pour un même PRM
+- Les valeurs non publiées à la fin d'un fichier CSV ne sont plus importées comme des zéros
+- Une synchronisation qui ne renvoie aucune donnée ne provoque plus d'erreur dans le calcul des coûts
+- L'image est construite par Home Assistant à l'installation, au lieu d'être téléchargée depuis le dépôt d'origine
+
 ## 1.9.0 - 7 octobre 2026
 
 - Utilisation de la dernière version de [@bokub/linky](https://github.com/bokub/linky/tree/master) pour utiliser la nouvelle API "_Mesure synchrone v2_" d'Enedis. Plus d'informations sur [Conso API](https://conso.boris.sh/migration-2026/)

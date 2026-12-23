@@ -1,8 +1,12 @@
 import { readFileSync } from 'node:fs';
 
+export type MeterSource = 'api' | 'csv' | 'sensor';
+
 export type MeterConfig = {
   prm: string;
-  token: string;
+  source: MeterSource;
+  token?: string; // Only for the "api" source
+  sensors?: string[]; // Only for the "sensor" source
   name: string;
   action: 'sync' | 'reset';
   production: boolean;
@@ -34,14 +38,27 @@ export function getUserConfig(): UserConfig {
 
   if (parsed.meters && Array.isArray(parsed.meters) && parsed.meters.length > 0) {
     for (const meter of parsed.meters) {
-      if (meter.prm && meter.token) {
+      const source: MeterSource = ['csv', 'sensor'].includes(meter.source) ? meter.source : 'api';
+      const sensors: string[] = (Array.isArray(meter.sensors) ? meter.sensors : []).filter(Boolean);
+
+      if (meter.prm && source === 'sensor' && sensors.length === 0) {
+        throw new Error(`PRM ${meter.prm} uses the 'sensor' source, but its 'sensors' list is empty`);
+      }
+
+      if (meter.prm && (source !== 'api' || meter.token)) {
         const resultMeter: MeterConfig = {
           prm: meter.prm.toString(),
-          token: meter.token,
+          source,
           name: meter.name || 'Linky',
           action: meter.action === 'reset' ? 'reset' : 'sync',
           production: meter.production === true,
         };
+        if (source === 'api') {
+          resultMeter.token = meter.token;
+        }
+        if (source === 'sensor') {
+          resultMeter.sensors = [...new Set(sensors)];
+        }
         if (Array.isArray(parsed.costs)) {
           const prmCostConfigs = parsed.costs
             .filter((cost) => (cost.production === true) === (meter.production === true))

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatLoadCurve } from './format.js';
+import { formatHistoryFile, formatLoadCurve, mergeHistories, trimMissingPoints } from './format.js';
 
 describe('Load curve formatter', () => {
   it('Should format the load curve properly', () => {
@@ -24,5 +24,26 @@ describe('Load curve formatter', () => {
       { date: '2024-01-24T23:00:00+01:00', value: 500 },
       { date: '2024-01-24T23:30:00+01:00', value: 700 },
     ]);
+  });
+});
+
+describe('History files', () => {
+  it('Removes the unpublished points at the end only', () => {
+    const point = (debut: string, kW: string) => ({ debut, kW });
+    expect(
+      trimMissingPoints([
+        point('2026-01-01T00:00', 'null'),
+        point('2026-01-01T00:30', '0.5'),
+        point('2026-01-01T01:00', 'null'),
+        point('2026-01-01T01:30', 'null'),
+      ]),
+    ).toEqual([point('2026-01-01T00:00', 'null'), point('2026-01-01T00:30', '0.5')]);
+  });
+
+  it('Merges files and keeps the most complete version of each day', () => {
+    const file = (kW: string, debuts: string[]) => formatHistoryFile(debuts.map((debut) => ({ debut, kW })));
+    const recent = file('2', ['2026-01-02T00:00', '2026-01-02T00:30', '2026-01-03T00:00']);
+    const old = file('1', ['2026-01-01T00:00', '2026-01-02T00:00']);
+    expect(mergeHistories([recent, old])).toEqual([old[0], ...recent]);
   });
 });

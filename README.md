@@ -7,6 +7,9 @@
 
 > A **Home Assistant** app to sync Energy dashboards with your **Linky** smart meter
 
+> [!NOTE]
+> Ce dépôt est un fork de [bokub/ha-linky](https://github.com/bokub/ha-linky), auquel il ajoute deux sources de données **qui n'appellent pas Conso API** : des capteurs Home Assistant reliés au compteur, et des fichiers CSV. Voir [Fonctionner sans Conso API](#fonctionner-sans-conso-api).
+
 **N.B**: Because this tool is targeted for French users, the documentation is...in French!
 
 ---
@@ -26,18 +29,27 @@ Pour utiliser cette app, il vous faut :
 - Un compteur Linky
 - Un espace client Enedis
 - La collecte de la consommation horaire activée sur votre espace client Enedis ([tutoriel](https://github.com/bokub/ha-linky/wiki/Activer-la-collecte-de-la-consommation-horaire))
-- Un token d'accès, à générer sur [Conso API](https://conso.boris.sh/)
+- Un token d'accès, à générer sur [Conso API](https://conso.boris.sh/), **uniquement** pour la source `api`
 
 ## Installation
 
-- Cliquez [ici](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Fbokub%2Fha-linky) pour ajouter le repository à Home Assistant. Si le lien ne fonctionne pas :
+- Cliquez [ici](https://my.home-assistant.io/redirect/supervisor_add_addon_repository/?repository_url=https%3A%2F%2Fgithub.com%2Falexter13%2Fha-linky) pour ajouter le repository à Home Assistant. Si le lien ne fonctionne pas :
   - Depuis Home Assistant, ouvrez le menu _Paramètres_ / _Settings_, puis _Apps_
   - Cliquez sur le bouton _Boutique_ / _Store_ en bas à droite
   - Cliquer sur les trois points en haut à droite, puis _Dépôts_ / _Repositories_
-  - Ajoutez `https://github.com/bokub/ha-linky`
+  - Ajoutez `https://github.com/alexter13/ha-linky`
 - Cliquez sur _Ajouter_ / _Add_ puis fermez la boite de dialogue
-- Cherchez _Linky_ dans la liste des apps et cliquez dessus (vous pouvez utiliser la barre de recherche)
-- Installez l'app en cliquant sur le bouton dédié
+- Cherchez _Linky (local)_ dans la liste des apps et cliquez dessus (vous pouvez utiliser la barre de recherche)
+- Installez l'app en cliquant sur le bouton dédié. L'image est construite sur votre machine, l'installation prend donc quelques minutes
+
+### Remplacer l'app d'origine
+
+Les statistiques sont enregistrées dans Home Assistant sous le même identifiant (`linky:<PRM>`) : l'historique et le tableau de bord Énergie sont conservés.
+
+- Arrêtez l'app d'origine et désactivez son lancement au démarrage. **Ne faites pas de `reset`**
+- Recopiez sa configuration dans celle-ci, puis démarrez-la
+- Ne laissez jamais les deux apps démarrées en même temps
+- Désinstallez l'app d'origine quand tout fonctionne
 
 ## Configuration
 
@@ -57,7 +69,9 @@ Pour chaque compteur, remplissez les champs suivants :
   - Vous pouvez également le trouver sur votre compteur en appuyant sur la touche **+** jusqu'à lire la valeur du _numéro de PRM_.
   - Selon les cas, le PRM de consommation peut être identique ou différent de celui qui gère la production.
   - Les 14 chiffres du PRM doivent être saisis entre guillemets `"`, comme dans l'exemple ci-dessous
-- `token` : Votre token **Conso API**
+- `source` : `api` (par défaut), `sensor` ou `csv`. Voir [Fonctionner sans Conso API](#fonctionner-sans-conso-api)
+- `token` : Votre token **Conso API**, uniquement pour la source `api`
+- `sensors` : Liste des capteurs d'énergie, uniquement pour la source `sensor`
 - `name` : Choisissez le nom qui sera affiché dans les tableaux de bord d'énergie. Vous pourrez le changer plus tard si vous le souhaitez.
 - `action` : Laissez la valeur par défaut: `sync`
 - `production` : Choisissez `true` pour synchroniser la production électrique du compteur ou `false` pour synchroniser la consommation
@@ -96,6 +110,49 @@ _**N.B:** Home Assistant va automatiquement ajouter des retours à la ligne avec
 token: >-
   abcdef.ghijklmnopqrs.tuvwxyz
 ```
+
+## Fonctionner sans Conso API
+
+Enedis n'ouvre pas son API aux particuliers, et Conso API est donc un intermédiaire obligatoire pour y accéder. Il est en revanche possible de se passer complètement de cette API.
+
+Avec les sources `sensor` et `csv`, HA Linky ne fait **aucun appel** à Conso API ni à Enedis, et le `token` est inutile.
+
+### Source `sensor` : lire le compteur en local
+
+Il faut un module branché sur la sortie **TIC** du compteur (Zigbee, USB, Wi-Fi...), et une intégration Home Assistant qui fournit ses **index** sous forme de capteurs d'énergie (`state_class: total_increasing`).
+
+```yaml
+- prm: '18435095771264'
+  name: Consommation Linky
+  action: sync
+  production: false
+  source: sensor
+  sensors:
+    - sensor.linky_index_heures_creuses
+    - sensor.linky_index_heures_pleines
+```
+
+- Mettez **un capteur par index** de votre contrat (un seul en option Base). Leurs consommations sont additionnées. N'ajoutez pas l'index total en plus des index HP / HC, la consommation serait comptée deux fois
+- Seules les journées complètes sont importées : la veille apparaît dans la statistique le lendemain matin. Les capteurs eux-mêmes restent en temps réel dans Home Assistant
+- Pour passer de `api` à `sensor` sans perdre une journée, gardez `api` pendant **2 à 3 jours** après la pose du module, puis changez la source
+- S'il manque des jours entre la dernière donnée connue et la première journée complète des capteurs, l'import est mis en pause et le journal indique la période manquante. Déposez un fichier CSV qui la couvre, il sera utilisé automatiquement
+- Si Home Assistant est arrêté pendant un moment, l'énergie n'est pas perdue : elle est comptée sur la première heure qui suit le redémarrage
+- Les capteurs donnent une valeur par heure. Pour le calcul des coûts, un changement de tarif à la demi-heure est donc arrondi à l'heure
+
+### Source `csv` : importer des fichiers
+
+```yaml
+- prm: '18435095771264'
+  name: Consommation Linky
+  action: sync
+  production: false
+  source: csv
+```
+
+Déposez vos exports dans le dossier de l'app (voir [Import d'historique CSV](#import-dhistorique-csv)). À chaque synchronisation, HA Linky importe les journées complètes qui suivent la dernière donnée connue, sans remise à zéro.
+
+- Le nouveau fichier doit commencer au plus tard le jour indiqué dans le journal. Un export complet convient toujours
+- Plusieurs fichiers peuvent rester dans le dossier : pour chaque jour, le plus complet est utilisé
 
 ## Utilisation / fonctionnement
 
@@ -147,7 +204,7 @@ Si vous souhaitez un historique **plus long** ainsi qu'une **précision horaire*
 La marche à suivre est la suivante :
 
 - Téléchargez un export de vos données **horaires** depuis votre espace client Enedis ([tutoriel](https://github.com/bokub/ha-linky/wiki/T%C3%A9l%C3%A9charger-son-historique-au-format-CSV))
-- Déposez ce fichier dans le dossier `/addon_configs/cf6b56a3_linky` ([tutoriel](https://github.com/bokub/ha-linky/wiki/Importer-un-fichier-CSV-dans-Home-Assistant))
+- Déposez ce fichier dans le dossier `/addon_configs/5e6d8470_linky` ([tutoriel](https://github.com/bokub/ha-linky/wiki/Importer-un-fichier-CSV-dans-Home-Assistant))
 - Si vous avez déjà importé des données dans Home Assistant, faites une remise à zéro en suivant le paragraphe précédent
 - Repassez l'action du compteur à `sync` et redémarrez l'app
 - Si un fichier CSV correspondant à votre PRM est trouvé, HA Linky l'utilisera pour initialiser les données au lieu d'appeler l'API.
@@ -286,7 +343,7 @@ Si votre installation de Home Assistant ne vous permet pas d'accéder au systèm
 Construisez une image Docker `ha-linky` adaptée à votre système avec la commande suivante :
 
 ```sh
-docker build https://github.com/bokub/ha-linky.git -f standalone.Dockerfile -t ha-linky
+docker build https://github.com/alexter13/ha-linky.git -f standalone.Dockerfile -t ha-linky
 ```
 
 Créez ensuite un fichier nommé `options.json`, au format suivant, puis suivez les instructions du paragraphe "Configuration" ci-dessus pour le remplir.

@@ -67,6 +67,33 @@ export function formatHistoryFile(data: HistoryRawPoint[]): DataPoint[] {
   }));
 }
 
+// Remove the points without value at the end of a file: they are not published yet, and must not be saved as 0
+export function trimMissingPoints(data: HistoryRawPoint[]): HistoryRawPoint[] {
+  let end = data.length;
+  while (end > 0 && data[end - 1].kW === 'null') {
+    end--;
+  }
+  return data.slice(0, end);
+}
+
+// Merge several history files. When a day exists in many files, keep the most complete one
+export function mergeHistories(histories: DataPoint[][]): DataPoint[] {
+  const days = new Map<string, DataPoint[]>();
+  for (const history of histories) {
+    const fileDays = new Map<string, DataPoint[]>();
+    for (const point of history) {
+      const day = dayjs(point.date).format('YYYY-MM-DD');
+      fileDays.set(day, [...(fileDays.get(day) ?? []), point]);
+    }
+    for (const [day, points] of fileDays) {
+      if (points.length > (days.get(day)?.length ?? 0)) {
+        days.set(day, points);
+      }
+    }
+  }
+  return [...days.keys()].sort().flatMap((day) => days.get(day));
+}
+
 export function formatLoadCurve(data: LinkyRawPoint[]): DataPoint[] {
   return data.map((r) => ({
     value: Number(getPointValue(r)),
