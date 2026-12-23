@@ -2,8 +2,9 @@ import ws, { Message } from 'websocket';
 import { MSG_TYPE_AUTH_INVALID, MSG_TYPE_AUTH_OK, MSG_TYPE_AUTH_REQUIRED } from 'home-assistant-js-websocket';
 import { auth } from 'home-assistant-js-websocket/dist/messages.js';
 import { debug, warn } from './log.js';
-import dayjs from 'dayjs';
-import { StatisticDataPoint } from './format.js';
+import dayjs, { type Dayjs } from 'dayjs';
+import { DataPoint, StatisticDataPoint } from './format.js';
+import { SensorData } from './local.js';
 
 const WS_URL = process.env.WS_URL || 'ws://supervisor/core/websocket';
 const TOKEN = process.env.SUPERVISOR_TOKEN;
@@ -171,6 +172,57 @@ export class HomeAssistantClient {
 
     debug(`No statistics found for PRM ${prm} in Home Assistant`);
     return null;
+  }
+
+  // Read the hourly energy (in Wh) measured by one or many energy sensors, from their long-term statistics
+  public async getSensorData(sensors: string[], firstDay: Dayjs | null): Promise<SensorData> {
+    const farPast = dayjs().subtract(20, 'years');
+
+    const days = await this.sendMessage({
+      type: 'recorder/statistics_during_period',
+      start_time: farPast.toISOString(),
+      statistic_ids: sensors,
+      period: 'day',
+      types: ['change'],
+    });
+
+    let firstFullDay = farPast;
+    for (const sensor of sensors) {
+      const firstStatistic = days.result[sensor]?.[0];
+      if (!firstStatistic) {
+        throw new Error(
+          `No long-term statistics found for sensor ${sensor}. Is it a "total_increasing" energy sensor?`,
+        );
+      }
+      // The sensor was probably added in the middle of its first day
+      const fullDay = dayjs(firstStatistic.start).startOf('day').add(1, 'day');
+      if (fullDay.isAfter(firstFullDay)) {
+        firstFullDay = fullDay;
+      }
+    }
+
+    const from = firstDay?.isAfter(firstFullDay) ? firstDay : firstFullDay;
+    const hours = await this.sendMessage({
+      type: 'recorder/statistics_during_period',
+      start_time: from.toISOString(),
+      statistic_ids: sensors,
+      period: 'hour',
+      types: ['change'],
+      units: { energy: 'Wh' },
+    });
+
+    const energyByHour = new Map<number, number>();
+    for (const sensor of sensors) {
+      for (const { start, change } of hours.result[sensor] ?? []) {
+        energyByHour.set(start, (energyByHour.get(start) ?? 0) + (change ?? 0));
+      }
+    }
+
+    const points: DataPoint[] = [...energyByHour.entries()]
+      .sort(([a], [b]) => a - b)
+      .map(([start, value]) => ({ date: dayjs(start).format('YYYY-MM-DDTHH:mm:ssZ'), value }));
+
+    return { firstFullDay, points };
   }
 
   public async purge(prm: string, isProduction: boolean) {

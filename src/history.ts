@@ -1,11 +1,11 @@
 import { readdirSync, createReadStream, existsSync } from 'node:fs';
 import { debug, info, error } from './log.js';
 import { parse } from 'csv-parse';
-import { formatHistoryFile, HistoryRawPoint, DataPoint } from './format.js';
+import { formatHistoryFile, HistoryRawPoint, DataPoint, mergeHistories, trimMissingPoints } from './format.js';
 import dayjs from 'dayjs';
 
 const baseDir = '/config';
-const userDir = '/addon_configs/cf6b56a3_linky';
+const userDir = '/addon_configs/5e6d8470_linky';
 
 export async function getMeterHistory(prm: string, isProduction: boolean): Promise<DataPoint[]> {
   if (!existsSync(baseDir)) {
@@ -15,6 +15,8 @@ export async function getMeterHistory(prm: string, isProduction: boolean): Promi
   const files = readdirSync(baseDir);
 
   debug(`Found ${files.length} ${files.length > 1 ? 'files' : 'file'} in ${userDir}`);
+
+  const histories: DataPoint[][] = [];
 
   for (const filename of files) {
     try {
@@ -27,11 +29,15 @@ export async function getMeterHistory(prm: string, isProduction: boolean): Promi
       const filePRM = match[2];
 
       if (prm === filePRM && isProduction === isFileProduction) {
-        return readHistory(filename);
+        histories.push(await readHistory(filename));
       }
     } catch (e) {
       error(`Error while reading ${filename}: ${e.toString()}`);
     }
+  }
+
+  if (histories.length > 0) {
+    return mergeHistories(histories);
   }
 
   debug(`No history file found for PRM ${prm} (${isProduction ? 'production' : 'consumption'})`);
@@ -44,12 +50,19 @@ async function readHistory(filename: string): Promise<DataPoint[]> {
 
   const parser = createReadStream(`${baseDir}/${filename}`).pipe(parse({ bom: true, delimiter: ';', columns: true }));
 
-  const records: HistoryRawPoint[] = [];
+  const allRecords: HistoryRawPoint[] = [];
   for await (const record of parser) {
     if (record['debut'] && record['kW']) {
-      records.push(record as HistoryRawPoint);
+      allRecords.push(record as HistoryRawPoint);
     }
   }
+
+  const records = trimMissingPoints(allRecords);
+  if (records.length === 0) {
+    info(`No usable data found in ${filename}`);
+    return [];
+  }
+
   const intervalFrom = dayjs(records[0].debut).format('DD/MM/YYYY');
   const intervalTo = dayjs(records[records.length - 1].debut).format('DD/MM/YYYY');
 

@@ -1,7 +1,8 @@
-ARG BUILD_FROM
+# The image is built by Home Assistant, which does not always provide BUILD_FROM
+ARG BUILD_FROM=ghcr.io/home-assistant/base:latest
 FROM $BUILD_FROM
 
-LABEL org.opencontainers.image.source=https://github.com/bokub/ha-linky
+LABEL org.opencontainers.image.source=https://github.com/alexter13/ha-linky
 LABEL org.opencontainers.image.description="HA Linky Add-on"
 LABEL org.opencontainers.image.licenses=MIT
 

@@ -25,11 +25,12 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Conso',
           prm: '123',
+          source: 'api',
           production: false,
           token: 'ccc',
           costs: [{ price: 0.1, start_date: '2024-07-01' }],
         },
-        { action: 'reset', name: 'Prod', prm: '123', production: true, token: 'ppp' },
+        { action: 'reset', name: 'Prod', prm: '123', source: 'api', production: true, token: 'ppp' },
       ],
     });
   });
@@ -68,6 +69,7 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Conso',
           prm: '123',
+          source: 'api',
           production: false,
           token: 'ccc',
           costs: [{ price: 0.1 }, { entity_id: 'sensor.electricity_price' }, { price: 0.3 }],
@@ -76,6 +78,7 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Conso 2',
           prm: '1234',
+          source: 'api',
           production: false,
           token: 'cccc',
           costs: [{ price: 0.3 }],
@@ -84,6 +87,7 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Prod',
           prm: '123',
+          source: 'api',
           production: true,
           token: 'ppp',
           costs: [{ price: 0.4 }],
@@ -92,6 +96,7 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Prod 2',
           prm: '1234',
+          source: 'api',
           production: true,
           token: 'pppp',
           costs: [{ price: 0.2 }, { price: 0.4 }],
@@ -169,11 +174,38 @@ describe('getUserConfig', () => {
           action: 'sync',
           name: 'Conso',
           prm: '123',
+          source: 'api',
           production: false,
           token: 'ccc',
           costs: [{ entity_id: 'sensor.electricity_price', start_date: '2024-01-01', end_date: '2024-12-31' }],
         },
       ],
     });
+  });
+
+  it('Does not require a token for local sources', () => {
+    vi.mocked(readFileSync).mockReturnValue(`{
+      "meters": [
+        { "prm": "123", "token": "", "name": "TIC", "source": "sensor", "sensors": ["sensor.hc", "sensor.hp", "sensor.hc"] },
+        { "prm": "456", "token": "unused", "name": "CSV", "source": "csv" },
+        { "prm": "789", "name": "No token", "source": "api" }
+      ]
+    }`);
+    expect(getUserConfig().meters).toEqual([
+      {
+        action: 'sync',
+        name: 'TIC',
+        prm: '123',
+        source: 'sensor',
+        sensors: ['sensor.hc', 'sensor.hp'],
+        production: false,
+      },
+      { action: 'sync', name: 'CSV', prm: '456', source: 'csv', production: false },
+    ]);
+  });
+
+  it('Throws if the sensor source has no sensor', () => {
+    vi.mocked(readFileSync).mockReturnValue(`{ "meters": [{ "prm": "123", "source": "sensor" }] }`);
+    expect(() => getUserConfig()).toThrowError("PRM 123 uses the 'sensor' source, but its 'sensors' list is empty");
   });
 });
